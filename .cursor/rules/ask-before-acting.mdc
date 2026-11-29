@@ -1,0 +1,13 @@
+---
+description: Ask first; change nothing until the user confirms
+alwaysApply: true
+---
+
+# Confirm before acting
+
+- Do **not** edit files, run destructive commands, refactor, flash, commit, or install anything unless the user has clearly confirmed that specific action.
+- When the user asks a question (how / can I / is there a way), answer with options only. Do not implement unless they say to proceed.
+- Before doing work, briefly state the plan and ask for confirmation (what will change, which files).
+- Wait for an explicit yes / go ahead / do it / implement it (or similar) before proceeding.
+- If confirmation is ambiguous, ask again. Do not assume silence or a related question means approval.
+- Exceptions only when the user explicitly says to skip confirmation for that task.

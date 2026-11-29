@@ -1,0 +1,12 @@
+﻿{
+  "autodeskManifestVersion": 1,
+  "autodeskProduct": "Fusion",
+  "type": "addin",
+  "id": "06332797-4378-4d91-bace-d15b10c6a508",
+  "author": "local",
+  "description": "Local bridge that lets the MCP server read and modify the active Fusion design.",
+  "version": "1.0.0",
+  "runOnStartup": true,
+  "supportedOS": "windows",
+  "editEnabled": true
+}

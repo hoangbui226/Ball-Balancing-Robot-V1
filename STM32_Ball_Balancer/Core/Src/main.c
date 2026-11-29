@@ -45,11 +45,9 @@ TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim3;
 
 /* USER CODE BEGIN PV */
-static const int kMinCount = 1000;
 static const int deadband = 10;
 static int ball_x = 160;
-static int ball_y = 120;
-static int ball_count = 0;
+static int ball_y = 140;
 static int err_x = 0;
 static int err_y = 0;
 /* USER CODE END PV */
@@ -63,7 +61,7 @@ static void MX_TIM3_Init(void);
 static void servos_set_deg(uint8_t a, uint8_t b, uint8_t c);
 static void servos_startup(void);
 static void uart_cam_init(void);
-static int filter_x_y(int x, int y, int count);
+static int filter_x_y(int x, int y);
 static int uart_poll(void);
 static uint8_t float_to_deg(float degrees);
 /* USER CODE END PFP */
@@ -81,17 +79,20 @@ static uint16_t deg_to_us(uint8_t degrees)
 
 static void servos_set_deg(uint8_t a, uint8_t b, uint8_t c)
 {
-  __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_1, deg_to_us(a) + 20); /* PA5, D13 */
+  __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_1, deg_to_us(a - 10)); /* PA5, D13 */
   __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, deg_to_us(b)); /* PA6, D12 */
   __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_2, deg_to_us(c)); /* PA7, D11 */
 }
 
+/* Ends on 62, the pose the plate is leveled to. Runs before uart_cam_init,
+   so no camera lines are read during the hold. */
 static void servos_startup(void) {
 	servos_set_deg(95, 95, 95);
-	HAL_Delay(200);
+	HAL_Delay(600);
 	servos_set_deg(10, 10, 10);
-	HAL_Delay(200);
+	HAL_Delay(600);
 	servos_set_deg(62, 62, 62);
+	HAL_Delay(1000);
 }
 
 /* ESP32 GPIO1 TX -> PA10 D2 USART1 RX. */
@@ -114,11 +115,12 @@ static void uart_cam_init(void)
   gpio.Pin = GPIO_PIN_2;
   HAL_GPIO_Init(GPIOA, &gpio);
 
-  /* 16 MHz clock, 115200 baud, oversampling 16. */
+  /* Camera USART1: 16 MHz clock, 115200 baud, oversampling 16. */
   USART1->CR1 = 0;
   USART1->BRR = 139;
   USART1->CR1 = USART_CR1_UE | USART_CR1_RE;
 
+  /* Debug USART2 stays at 115200. */
   USART2->CR1 = 0;
   USART2->BRR = 139;
   USART2->CR1 = USART_CR1_UE | USART_CR1_TE;
@@ -130,6 +132,27 @@ static void uart_tx(char c)
   while ((USART2->SR & USART_SR_TXE) == 0) {
   }
   USART2->DR = (uint8_t)c;
+}
+
+static void uart_write_str(const char *text)
+{
+  while (*text != '\0') {
+    uart_tx(*text++);
+  }
+}
+
+/* Microseconds since boot. SysTick is the 1 ms HAL tick. */
+static uint32_t time_us(void)
+{
+  uint32_t ms;
+  uint32_t ticks;
+  uint32_t load = SysTick->LOAD + 1u;
+
+  do {
+    ms = HAL_GetTick();
+    ticks = SysTick->VAL;
+  } while (ms != HAL_GetTick());
+  return ms * 1000u + ((load - ticks) * 1000u) / load;
 }
 
 // write integer to UART
@@ -155,33 +178,48 @@ static void uart_write_int(int value)
   }
 }
 
-// format the sample from UART
-static int read_sample(const char *text, int *x, int *y, int *count)
+// Read the number after a label such as "x:" or "dt:".
+static int read_labeled(const char *text, const char *key, int *out)
 {
-  int value = 0;
-  int field = 0;
+  const char *p = text;
 
-  while (*text != '\0') {
-    if (*text == ' ') {
-      if (field == 0) {
-        *x = value;
-      } else if (field == 1) {
-        *y = value;
+  while (*p != '\0') {
+    const char *k = key;
+    const char *n = p;
+    int boundary = (p == text) || p[-1] == ' ' || p[-1] == ',';
+
+    if (boundary) {
+      while (*k != '\0' && *n == *k) {
+        n++;
+        k++;
       }
-      if (field < 2) {
-        field++;
-        value = 0;
+      if (*k == '\0') {
+        int sign = 1;
+        int value = 0;
+        int any = 0;
+
+        while (*n == ' ') {
+          n++;
+        }
+        if (*n == '-') {
+          sign = -1;
+          n++;
+        }
+        while (*n >= '0' && *n <= '9') {
+          value = value * 10 + (*n - '0');
+          any = 1;
+          n++;
+        }
+        if (any) {
+          *out = sign * value;
+          return 1;
+        }
+        return 0;
       }
-    } else if (*text >= '0' && *text <= '9') {
-      value = value * 10 + (*text - '0');
     }
-    text++;
+    p++;
   }
-  if (field != 2) {
-    return 0;
-  }
-  *count = value;
-  return 1;
+  return 0;
 }
 
 static uint8_t float_to_deg(float degrees)
@@ -198,18 +236,12 @@ static uint8_t float_to_deg(float degrees)
   return (uint8_t)rounded;
 }
 
-/* Keep a sample only when count > 1000. Otherwise leave ball_x / ball_y alone. */
-static int filter_x_y(int x, int y, int count)
+static int filter_x_y(int x, int y)
 {
-  ball_count = count;
-  if (count <= kMinCount) {
-    return 0;
-  }
-
   ball_x += (x - ball_x) * 10 / 10;
   ball_y += (y - ball_y) * 10 / 10;
   err_x = ball_x - 160;
-  err_y = ball_y - 120;
+  err_y = ball_y - 140;
   if (err_x >= -deadband && err_x <= deadband) {
     err_x = 0;
   }
@@ -221,7 +253,7 @@ static int filter_x_y(int x, int y, int count)
 
 static int uart_poll(void)
 {
-  static char line[24];
+  static char line[96];
   static int length = 0;
   int got = 0;
 
@@ -231,19 +263,10 @@ static int uart_poll(void)
       if (length > 0) {
         int x = 0;
         int y = 0;
-        int count = 0;
         line[length] = '\0';
-        if (read_sample(line, &x, &y, &count)) {
-          if (filter_x_y(x, y, count)) {
-            got = 1;
-          }
-          uart_write_int(ball_x);
-          uart_tx(' ');
-          uart_write_int(ball_y);
-          uart_tx(' ');
-          uart_write_int(ball_count);
-          uart_tx('\r');
-          uart_tx('\n');
+        if (read_labeled(line, "x:", &x) && read_labeled(line, "y:", &y)) {
+          filter_x_y(x, y);
+          got = 1;
         }
         length = 0;
       }
@@ -304,11 +327,21 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     if (uart_poll()) {
+      static uint32_t last_us = 0;
+      static int have_us = 0;
       float theta_deg;
       float phi_deg;
       float deg1;
       float deg2;
       float deg3;
+      uint32_t now_us = time_us();
+      uint32_t dt_ms = 0;
+
+      if (have_us) {
+        dt_ms = (now_us - last_us) / 1000u;
+      }
+      last_us = now_us;
+      have_us = 1;
 
       pid((float)err_x, (float)err_y, &theta_deg, &phi_deg);
       phi_deg += 180.0f;
@@ -318,6 +351,14 @@ int main(void)
       if (ik_solve(theta_deg, phi_deg, &deg1, &deg2, &deg3)) {
         servos_set_deg(float_to_deg(deg1), float_to_deg(deg2), float_to_deg(deg3));
       }
+
+      /* dt: milliseconds between two received position lines. The first line is 0. */
+      uart_write_int(ball_x);
+      uart_write_str(" ");
+      uart_write_int(ball_y);
+      uart_write_str(" ");
+      uart_write_int((int)dt_ms);
+      uart_write_str("\r\n");
     }
   }
   /* USER CODE END 3 */

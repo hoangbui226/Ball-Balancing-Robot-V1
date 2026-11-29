@@ -1,0 +1,10 @@
+../Core/Src/ik.c:21:13:keep_last	24	static
+../Core/Src/ik.c:31:14:clamp_theta	16	static
+../Core/Src/ik.c:43:13:plate_normal	40	static
+../Core/Src/ik.c:54:12:arm_scales	32	static
+../Core/Src/ik.c:70:12:top_joints	32	static
+../Core/Src/ik.c:92:13:quad_arm1	40	static
+../Core/Src/ik.c:104:13:quad_arm2	40	static
+../Core/Src/ik.c:115:13:quad_arm3	40	static
+../Core/Src/ik.c:129:12:solve_servo_angles	80	static
+../Core/Src/ik.c:177:5:ik_solve	200	static

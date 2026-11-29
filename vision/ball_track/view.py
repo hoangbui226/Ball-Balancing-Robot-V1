@@ -1,52 +1,64 @@
-"""Show the ball_track picture from the ESP32 USB serial.
+"""Show the grayscale plate from ball_track.ino.
 
 Close the Arduino Serial Monitor first, or the port is busy.
-The STM32 stays on GPIO13 and does not use this port.
+Flash vision/ball_track/ball_track.ino, then:
 
     python vision/ball_track/view.py --port COM7
 
-q closes the windows. The mask window is white on pixels the tracker treats as the orange ball.
+The circle, cross and dots come from the ESP32, so they are what the STM32 receives.
+Cyan circle: fitted ball outline. Green dots: edge points used in the fit.
+Red dots: edge points dropped as off the circle (shadow, glare, plate marks).
+g shows or hides the square grid with each square's average shade.
+q closes the camera window.
 """
 
 from __future__ import annotations
 
 import argparse
-import math
 
 import cv2
 import numpy as np
 import serial
 
 
-MAGIC = b"##FRAME "
+MAGIC = b"##GRAY "
+GRID = 20
 
-# Same HSV window as ball_track.ino.
-H_MIN, H_MAX = 0, 25
-S_MIN, S_MAX = 29, 255
-V_MIN, V_MAX = 142, 255
+# Same values as vision/calibration/ball_settings.txt. Saturation stays 0.
+BRIGHTNESS = -2
+CONTRAST = 2
+SATURATION = 0
+EXPOSURE = 82
+GAIN = 2
+WHITEBAL = 1
+AUTO_EXPOSURE = 0
+LIGHT = 0
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="ESP32 ball tracker picture")
+    parser = argparse.ArgumentParser(description="ESP32 grayscale ball tracker picture")
     parser.add_argument("--port", required=True, help="COM port from Arduino Tools, Port")
     parser.add_argument("--baud", type=int, default=1500000)
     return parser.parse_args()
 
 
-def later_frame_ready(buf: bytearray, offset: int):
-    start = buf.find(MAGIC, offset)
-    if start < 0:
-        return False
-    newline = buf.find(b"\n", start + len(MAGIC))
-    if newline < 0:
-        return False
-    try:
-        length = int(buf[start + len(MAGIC) : newline].split()[0])
-    except (ValueError, IndexError):
-        return True
-    if not 500 <= length <= 80000:
-        return True
-    return len(buf) >= newline + 1 + length
+def camera_command():
+    return (
+        f"S {BRIGHTNESS} {CONTRAST} {SATURATION} {EXPOSURE} {GAIN} "
+        f"{WHITEBAL} {AUTO_EXPOSURE} {LIGHT}\n"
+    ).encode()
+
+
+def parse_fit(parts):
+    """found x y r count, then x y kept for each edge point. Positions are in half pixels."""
+    if len(parts) < 5:
+        return None
+    found, x2, y2, r2, count = parts[:5]
+    points = parts[5:]
+    if count < 0 or len(points) != count * 3:
+        return None
+    edges = [(points[i], points[i + 1], points[i + 2]) for i in range(0, len(points), 3)]
+    return {"found": found == 1, "x2": x2, "y2": y2, "r2": r2, "edges": edges}
 
 
 def take_frame(buf: bytearray):
@@ -65,100 +77,94 @@ def take_frame(buf: bytearray):
 
         try:
             parts = [int(part) for part in buf[len(MAGIC) : newline].split()]
-            if len(parts) == 5:
-                length, crc, x, y, count = parts
-                diameter = 0
-            elif len(parts) == 6:
-                length, crc, x, y, count, diameter = parts
-            else:
-                raise ValueError
         except ValueError:
             del buf[: len(MAGIC)]
             continue
+        if len(parts) < 3:
+            del buf[: len(MAGIC)]
+            continue
 
-        if not 500 <= length <= 80000:
+        width, height, crc = parts[:3]
+        if not 8 <= width <= 1600 or not 8 <= height <= 1200:
             del buf[: len(MAGIC)]
             continue
 
         payload = newline + 1
-        end = payload + length
+        end = payload + width * height
         if len(buf) < end:
             return None
-        if later_frame_ready(buf, end):
-            del buf[:end]
-            continue
 
-        jpg = bytes(buf[payload:end])
+        gray = np.frombuffer(buf[payload:end], dtype=np.uint8).copy()
         del buf[:end]
-        if jpg[:2] != b"\xff\xd8" or jpg[-2:] != b"\xff\xd9":
-            continue
-        total = int(np.frombuffer(jpg, dtype=np.uint8).sum(dtype=np.uint64)) & 0xFFFFFFFF
+        total = int(gray.sum(dtype=np.uint64)) & 0xFFFFFFFF
         if total != crc:
             continue
-
-        image = cv2.imdecode(np.frombuffer(jpg, dtype=np.uint8), cv2.IMREAD_COLOR)
-        if image is None:
-            continue
-        return image, x, y, count, diameter
+        return gray.reshape(height, width), parse_fit(parts[3:])
 
 
-def lift_corners(hsv):
-    """The lens dims the corners. Raise value there so the same V min still matches the ball."""
-    height, width = hsv.shape[:2]
-    y, x = np.ogrid[0:height, 0:width]
-    dx = (x - (width - 1) / 2) / ((width - 1) / 2)
-    dy = (y - (height - 1) / 2) / ((height - 1) / 2)
-    dist = np.sqrt(dx * dx + dy * dy)
-    gain = 1.0 + 0.5 * np.minimum(dist, 1.0)
-    lifted = hsv.copy()
-    value = lifted[:, :, 2].astype(np.float32) * gain
-    lifted[:, :, 2] = np.clip(value, 0, 255).astype(np.uint8)
-    return lifted
+def plate_grid(gray):
+    """Mean shade of each GRID-by-GRID square. 0 is black and 255 is white."""
+    height, width = gray.shape[:2]
+    rows = height // GRID
+    cols = width // GRID
+    means = np.empty((rows, cols), np.int32)
+    for row in range(rows):
+        y0 = row * GRID
+        for col in range(cols):
+            x0 = col * GRID
+            cell = gray[y0 : y0 + GRID, x0 : x0 + GRID]
+            means[row, col] = int(round(float(cell.mean())))
+    return means
 
 
-def ball_mask(image):
-    """Fast orange preview. The ESP32 picks the largest of these blobs."""
-    hsv = lift_corners(cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
-    lower = np.array([H_MIN, S_MIN, V_MIN], np.uint8)
-    upper = np.array([H_MAX, S_MAX, V_MAX], np.uint8)
-    mask = cv2.inRange(hsv, lower, upper)
-    kernel = np.ones((3, 3), np.uint8)
-    return cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+def draw_grid(show, means, scale):
+    rows, cols = means.shape
+    for row in range(rows):
+        for col in range(cols):
+            x0 = col * GRID * scale
+            y0 = row * GRID * scale
+            x1 = x0 + GRID * scale
+            y1 = y0 + GRID * scale
+            cv2.rectangle(show, (x0, y0), (x1 - 1, y1 - 1), (90, 90, 90), 1)
+            cv2.putText(
+                show,
+                str(int(means[row, col])),
+                (x0 + 4, y0 + 18),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.4,
+                (255, 255, 255),
+                1,
+                cv2.LINE_AA,
+            )
 
 
-def draw_label(image, text, x, y):
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    cv2.putText(image, text, (x, y), font, 0.5, (0, 0, 0), 3, cv2.LINE_AA)
-    cv2.putText(image, text, (x, y), font, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+def screen(value, scale):
+    """Pixel position in the enlarged window. Each pixel is a scale-by-scale block."""
+    return int(round((value + 0.5) * scale))
 
 
-def draw_overlay(image, x, y, count, diameter, scale):
-    height, width = image.shape[:2]
-    if diameter > 0:
-        radius = max(4 * scale, int((diameter / 2 + 3) * scale))
-    else:
-        radius = max(4 * scale, int(math.sqrt(max(count, 0) / math.pi) * scale))
-    center = (min(max(int(x * scale), 0), width - 1), min(max(int(y * scale), 0), height - 1))
-    cv2.circle(image, center, radius, (0, 255, 0), 2)
-    arm = 8 * scale
-    cv2.line(image, (center[0] - arm, center[1]), (center[0] + arm, center[1]), (0, 255, 255), 2)
-    cv2.line(image, (center[0], center[1] - arm), (center[0], center[1] + arm), (0, 255, 255), 2)
+def draw_cross(show, cx, cy, scale):
+    x = screen(cx, scale)
+    y = screen(cy, scale)
+    cv2.line(show, (x - 8, y), (x + 8, y), (0, 255, 0), 1)
+    cv2.line(show, (x, y - 8), (x, y + 8), (0, 255, 0), 1)
 
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    count_text = str(count)
-    xy_text = f"{x} {y}"
-    (count_w, count_h), _ = cv2.getTextSize(count_text, font, 0.5, 1)
-    (xy_w, xy_h), _ = cv2.getTextSize(xy_text, font, 0.5, 1)
-    count_x = min(max(center[0] - count_w // 2, 0), width - count_w)
-    count_y = center[1] - radius - 6
-    if count_y < count_h:
-        count_y = count_h
-    xy_x = min(max(center[0] - xy_w // 2, 0), width - xy_w)
-    xy_y = center[1] + radius + xy_h + 6
-    if xy_y > height - 2:
-        xy_y = height - 2
-    draw_label(image, count_text, count_x, count_y)
-    draw_label(image, xy_text, xy_x, xy_y)
+
+def draw_fit(show, fit, scale):
+    """Draw the ESP32 circle fit. Returns the text for the top left corner."""
+    if fit is None:
+        return "no fit in header"
+    for x2, y2, kept in fit["edges"]:
+        color = (0, 255, 0) if kept else (0, 0, 255)
+        cv2.circle(show, (screen(x2 / 2, scale), screen(y2 / 2, scale)), 3, color, -1)
+    if not fit["found"]:
+        return "lost"
+    cx = fit["x2"] / 2
+    cy = fit["y2"] / 2
+    radius = int(round(fit["r2"] / 2 * scale))
+    cv2.circle(show, (screen(cx, scale), screen(cy, scale)), radius, (255, 255, 0), 1)
+    draw_cross(show, cx, cy, scale)
+    return f"{fit['x2']} {fit['y2']}  r {fit['r2'] / 2:.1f}"
 
 
 def main():
@@ -169,13 +175,14 @@ def main():
     except (AttributeError, OSError, serial.SerialException):
         pass
     port.reset_input_buffer()
+    port.write(camera_command())
+    cv2.namedWindow("gray")
+
     buf = bytearray()
+    show_grid = True
     waiting = np.zeros((480, 640, 3), np.uint8)
     cv2.putText(waiting, "waiting for camera", (40, 240), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2, cv2.LINE_AA)
-    cv2.namedWindow("ball")
-    cv2.namedWindow("mask")
-    cv2.imshow("ball", waiting)
-    cv2.imshow("mask", np.zeros((480, 640), np.uint8))
+    cv2.imshow("gray", waiting)
 
     try:
         while True:
@@ -189,14 +196,23 @@ def main():
                     break
                 latest = got
             if latest is not None:
-                image, x, y, count, diameter = latest
-                show = cv2.resize(image, (image.shape[1] * 2, image.shape[0] * 2), interpolation=cv2.INTER_LINEAR)
-                mask = cv2.resize(ball_mask(image), (image.shape[1] * 2, image.shape[0] * 2), interpolation=cv2.INTER_NEAREST)
-                draw_overlay(show, x, y, count, diameter, 2)
-                cv2.imshow("ball", show)
-                cv2.imshow("mask", mask)
-            if (cv2.waitKey(1) & 0xFF) == ord("q"):
+                gray, fit = latest
+                height, width = gray.shape[:2]
+                scale = 1 if width > 400 else 4 if width <= 200 else 2
+                show = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+                show = cv2.resize(show, (width * scale, height * scale), interpolation=cv2.INTER_NEAREST)
+                if show_grid:
+                    draw_grid(show, plate_grid(gray), scale)
+                text = draw_fit(show, fit, scale)
+                color = (0, 255, 0) if fit is not None and fit["found"] else (0, 0, 255)
+                cv2.putText(show, text, (8, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2, cv2.LINE_AA)
+                cv2.imshow("gray", show)
+
+            key = cv2.waitKey(1) & 0xFF
+            if key == ord("q"):
                 break
+            if key == ord("g"):
+                show_grid = not show_grid
     finally:
         port.close()
         cv2.destroyAllWindows()
