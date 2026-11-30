@@ -3,14 +3,14 @@
 #include "esp_timer.h"
 #include "board_config.h"
 
-// Same square math, no picture. The line goes out GPIO13 at 115200, same pin as the STM32.
+// Same square math, no picture. The line goes out GPIO13 at 460800, same pin as the STM32.
 // To watch the picture and this line together, flash vision/calibration/calibration.ino instead
 // and run view.py. This sketch is only the fast run: dt does not include a picture transfer.
 // Each ball frame prints: x: 123, y: 12, dx: 1, dy: 0, dt: 20
 // dt is milliseconds on the board since the previous ball frame. The first line is 0.
 // These match vision/calibration/ball_settings.txt. Saturation stays 0, as in the view.
 
-static const int kStm32Baud = 115200;
+static const int kStm32Baud = 460800;  // must match USART1->BRR in the STM32 main.c
 static const int kStm32TxPin = 13;
 static const int kGrid = 20;
 static const int kContrastMin = 30;

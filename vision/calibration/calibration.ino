@@ -12,13 +12,13 @@
 // Close the Serial Monitor, then run:
 //   python vision/calibration/view.py --port COM7
 // USB baud must match kBaud in view.py.
-// GPIO13 carries "x: 1, y: 2, dx: 0, dy: 0, frame: 43" at 115200, same pin as ball_track to STM32 PA10.
+// GPIO13 carries "x: 1, y: 2, dx: 0, dy: 0, frame: 43" at 460800, same pin as ball_track to STM32 PA10.
 // The ball line goes out every frame. The picture is sent only when the USB buffer has room,
 // so a full picture does not hold up the position line. view.py then updates about every 128 ms.
 // Lines that start with S set brightness, contrast, saturation, exposure, gain, white balance, auto exposure, light.
 
 static const int kBaud = 1500000;
-static const int kStm32Baud = 115200;
+static const int kStm32Baud = 460800;  // must match USART1->BRR in the STM32 main.c
 static const int kStm32TxPin = 13;
 static const int kGrid = 20;
 static const int kContrastMin = 30;

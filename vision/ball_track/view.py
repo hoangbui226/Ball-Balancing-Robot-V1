@@ -1,14 +1,20 @@
-"""Show the grayscale plate from ball_track.ino.
+"""Show the color plate from ball_track.ino and tune the orange test.
 
 Close the Arduino Serial Monitor first, or the port is busy.
 Flash vision/ball_track/ball_track.ino, then:
 
     python vision/ball_track/view.py --port COM7
 
-The circle, cross and dots come from the ESP32, so they are what the STM32 receives.
-Cyan circle: fitted ball outline. Green dots: edge points used in the fit.
-Red dots: edge points dropped as off the circle (shadow, glare, plate marks).
-g shows or hides the square grid with each square's average shade.
+The circle and cross come from the ESP32, so they are what the STM32 receives.
+Cyan circle: disc with the same area as the orange pixels. Green cross: their centroid.
+Red square: the plate center the STM32 steers the ball to.
+Green: pixels that pass the orange test, worked out here with the same rule as the ESP32.
+Left click: prints Y, cb, cr around that spot (5 x 5 average), to read the ball's and the plate's real values.
+The sliders set that rule and send it to the ESP32 as "O cr_min cb_max y_min".
+  cr min: how red (V - 128) a pixel must at least be.
+  -cb max: how little blue (U - 128) it may have; the slider is the negative, so 8 means cb <= -8.
+  y min: how bright it must at least be.
+m shows or hides the green mask.
 q closes the camera window.
 """
 
@@ -21,10 +27,17 @@ import numpy as np
 import serial
 
 
-MAGIC = b"##GRAY "
-GRID = 20
+MAGIC = b"##YUV "
+WINDOW = "camera"
 
-# Same values as vision/calibration/ball_settings.txt. Saturation stays 0.
+# Same values as vision/calibration/ball_settings.txt, except:
+# EXPOSURE counts sensor lines, and ball_track runs the sensor clock twice as fast
+# as calibration.ino (CLKRC 0 instead of 1), so 2 x 82 gives the same exposure time.
+# The orange ball is far brighter than the black one, and 164 burned its middle to white, so back to 82.
+# LIGHT 3 (office, fixed white balance) and SATURATION 2 tinted the whole picture purple.
+# LIGHT 0 is automatic white balance. Once the white plate looks white, read its cb and cr with a click,
+# then try a fixed LIGHT (1 sunny, 2 cloudy, 3 office, 4 home) that keeps them near 0: automatic white
+# balance drifts with the scene and moves the orange test with it.
 BRIGHTNESS = -2
 CONTRAST = 2
 SATURATION = 0
@@ -34,9 +47,18 @@ WHITEBAL = 1
 AUTO_EXPOSURE = 0
 LIGHT = 0
 
+# Start values of the orange test. Must match cr_min, cb_max, y_min in ball_track.ino.
+CR_MIN = 20
+CB_MAX = -8
+Y_MIN = 40
+
+# Plate center the STM32 steers to, in half-pixels. Must match err_x, err_y in main.c.
+CENTER_X2 = 160
+CENTER_Y2 = 140
+
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="ESP32 grayscale ball tracker picture")
+    parser = argparse.ArgumentParser(description="ESP32 orange ball tracker picture")
     parser.add_argument("--port", required=True, help="COM port from Arduino Tools, Port")
     parser.add_argument("--baud", type=int, default=1500000)
     return parser.parse_args()
@@ -49,19 +71,12 @@ def camera_command():
     ).encode()
 
 
-def parse_fit(parts):
-    """found x y r count, then x y kept for each edge point. Positions are in half pixels."""
-    if len(parts) < 5:
-        return None
-    found, x2, y2, r2, count = parts[:5]
-    points = parts[5:]
-    if count < 0 or len(points) != count * 3:
-        return None
-    edges = [(points[i], points[i + 1], points[i + 2]) for i in range(0, len(points), 3)]
-    return {"found": found == 1, "x2": x2, "y2": y2, "r2": r2, "edges": edges}
+def orange_command(cr_min, cb_max, y_min):
+    return f"O {cr_min} {cb_max} {y_min}\n".encode()
 
 
 def take_frame(buf: bytearray):
+    """Latest whole picture in buf: (yuyv bytes as height x width x 2, fit) or None."""
     while True:
         start = buf.find(MAGIC)
         if start < 0:
@@ -80,62 +95,47 @@ def take_frame(buf: bytearray):
         except ValueError:
             del buf[: len(MAGIC)]
             continue
-        if len(parts) < 3:
+        if len(parts) != 8:
             del buf[: len(MAGIC)]
             continue
 
         width, height, crc = parts[:3]
-        if not 8 <= width <= 1600 or not 8 <= height <= 1200:
+        if not 8 <= width <= 1600 or not 8 <= height <= 1200 or width % 2:
             del buf[: len(MAGIC)]
             continue
 
         payload = newline + 1
-        end = payload + width * height
+        end = payload + width * height * 2
         if len(buf) < end:
             return None
 
-        gray = np.frombuffer(buf[payload:end], dtype=np.uint8).copy()
+        yuyv = np.frombuffer(buf[payload:end], dtype=np.uint8).copy()
         del buf[:end]
-        total = int(gray.sum(dtype=np.uint64)) & 0xFFFFFFFF
+        total = int(yuyv.sum(dtype=np.uint64)) & 0xFFFFFFFF
         if total != crc:
             continue
-        return gray.reshape(height, width), parse_fit(parts[3:])
+        found, x2, y2, r2, count = parts[3:]
+        fit = {"found": found == 1, "x2": x2, "y2": y2, "r2": r2, "count": count}
+        return yuyv.reshape(height, width, 2), fit
 
 
-def plate_grid(gray):
-    """Mean shade of each GRID-by-GRID square. 0 is black and 255 is white."""
-    height, width = gray.shape[:2]
-    rows = height // GRID
-    cols = width // GRID
-    means = np.empty((rows, cols), np.int32)
-    for row in range(rows):
-        y0 = row * GRID
-        for col in range(cols):
-            x0 = col * GRID
-            cell = gray[y0 : y0 + GRID, x0 : x0 + GRID]
-            means[row, col] = int(round(float(cell.mean())))
-    return means
+def orange_mask(yuyv, cr_min, cb_max, y_min):
+    """Same rule as pair_orange() and the per-pixel brightness test in ball_track.ino."""
+    height, width = yuyv.shape[:2]
+    quads = yuyv.reshape(height, width // 2, 4).astype(np.int16)
+    color = (quads[:, :, 3] - 128 >= cr_min) & (quads[:, :, 1] - 128 <= cb_max)
+    color = np.repeat(color, 2, axis=1)
+    return color & (yuyv[:, :, 0] >= y_min)
 
 
-def draw_grid(show, means, scale):
-    rows, cols = means.shape
-    for row in range(rows):
-        for col in range(cols):
-            x0 = col * GRID * scale
-            y0 = row * GRID * scale
-            x1 = x0 + GRID * scale
-            y1 = y0 + GRID * scale
-            cv2.rectangle(show, (x0, y0), (x1 - 1, y1 - 1), (90, 90, 90), 1)
-            cv2.putText(
-                show,
-                str(int(means[row, col])),
-                (x0 + 4, y0 + 18),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.4,
-                (255, 255, 255),
-                1,
-                cv2.LINE_AA,
-            )
+def color_at(yuyv, x, y):
+    """Mean Y, cb, cr of the 5 x 5 pixels around (x, y). cb = U - 128, cr = V - 128."""
+    height, width = yuyv.shape[:2]
+    y0, y1 = max(0, y - 2), min(height, y + 3)
+    x0 = max(0, x - 2) & ~1  # even, so U is in even columns and V in odd ones
+    x1 = min(width, x0 + 6)
+    patch = yuyv[y0:y1, x0:x1].astype(np.float64)
+    return patch[:, :, 0].mean(), patch[:, 0::2, 1].mean() - 128, patch[:, 1::2, 1].mean() - 128
 
 
 def screen(value, scale):
@@ -143,28 +143,19 @@ def screen(value, scale):
     return int(round((value + 0.5) * scale))
 
 
-def draw_cross(show, cx, cy, scale):
-    x = screen(cx, scale)
-    y = screen(cy, scale)
-    cv2.line(show, (x - 8, y), (x + 8, y), (0, 255, 0), 1)
-    cv2.line(show, (x, y - 8), (x, y + 8), (0, 255, 0), 1)
-
-
 def draw_fit(show, fit, scale):
-    """Draw the ESP32 circle fit. Returns the text for the top left corner."""
-    if fit is None:
-        return "no fit in header"
-    for x2, y2, kept in fit["edges"]:
-        color = (0, 255, 0) if kept else (0, 0, 255)
-        cv2.circle(show, (screen(x2 / 2, scale), screen(y2 / 2, scale)), 3, color, -1)
+    """Draw the ESP32 result. Returns the text for the top left corner."""
     if not fit["found"]:
         return "lost"
     cx = fit["x2"] / 2
     cy = fit["y2"] / 2
+    x = screen(cx, scale)
+    y = screen(cy, scale)
     radius = int(round(fit["r2"] / 2 * scale))
-    cv2.circle(show, (screen(cx, scale), screen(cy, scale)), radius, (255, 255, 0), 1)
-    draw_cross(show, cx, cy, scale)
-    return f"{fit['x2']} {fit['y2']}  r {fit['r2'] / 2:.1f}"
+    cv2.circle(show, (x, y), radius, (255, 255, 0), 1)
+    cv2.line(show, (x - 8, y), (x + 8, y), (0, 255, 0), 1)
+    cv2.line(show, (x, y - 8), (x, y + 8), (0, 255, 0), 1)
+    return f"{fit['x2']} {fit['y2']}  r {fit['r2'] / 2:.1f}  n {fit['count']}"
 
 
 def main():
@@ -176,16 +167,45 @@ def main():
         pass
     port.reset_input_buffer()
     port.write(camera_command())
-    cv2.namedWindow("gray")
+    port.write(orange_command(CR_MIN, CB_MAX, Y_MIN))
+
+    cv2.namedWindow(WINDOW)
+    cv2.createTrackbar("cr min", WINDOW, CR_MIN, 127, lambda _: None)
+    cv2.createTrackbar("-cb max", WINDOW, -CB_MAX, 128, lambda _: None)
+    cv2.createTrackbar("y min", WINDOW, Y_MIN, 255, lambda _: None)
+    sent = (CR_MIN, CB_MAX, Y_MIN)
+
+    shown = {"yuyv": None, "scale": 1, "click": ""}
+
+    def on_mouse(event, mx, my, flags, param):
+        if event != cv2.EVENT_LBUTTONDOWN or shown["yuyv"] is None:
+            return
+        x, y = mx // shown["scale"], my // shown["scale"]
+        height, width = shown["yuyv"].shape[:2]
+        if 0 <= x < width and 0 <= y < height:
+            lum, cb, cr = color_at(shown["yuyv"], x, y)
+            shown["click"] = f"({x},{y}) Y {lum:.0f} cb {cb:+.0f} cr {cr:+.0f}"
+            print(shown["click"])
+
+    cv2.setMouseCallback(WINDOW, on_mouse)
 
     buf = bytearray()
-    show_grid = True
+    show_mask = True
     waiting = np.zeros((480, 640, 3), np.uint8)
     cv2.putText(waiting, "waiting for camera", (40, 240), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2, cv2.LINE_AA)
-    cv2.imshow("gray", waiting)
+    cv2.imshow(WINDOW, waiting)
 
     try:
         while True:
+            rule = (
+                cv2.getTrackbarPos("cr min", WINDOW),
+                -cv2.getTrackbarPos("-cb max", WINDOW),
+                cv2.getTrackbarPos("y min", WINDOW),
+            )
+            if rule != sent:
+                port.write(orange_command(*rule))
+                sent = rule
+
             pending = port.in_waiting
             if pending:
                 buf.extend(port.read(pending))
@@ -196,23 +216,29 @@ def main():
                     break
                 latest = got
             if latest is not None:
-                gray, fit = latest
-                height, width = gray.shape[:2]
+                yuyv, fit = latest
+                height, width = yuyv.shape[:2]
                 scale = 1 if width > 400 else 4 if width <= 200 else 2
-                show = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+                shown["yuyv"], shown["scale"] = yuyv, scale
+                show = cv2.cvtColor(yuyv, cv2.COLOR_YUV2BGR_YUYV)
+                if show_mask:
+                    show[orange_mask(yuyv, *rule)] = (0, 255, 0)
                 show = cv2.resize(show, (width * scale, height * scale), interpolation=cv2.INTER_NEAREST)
-                if show_grid:
-                    draw_grid(show, plate_grid(gray), scale)
+                cx, cy = screen(CENTER_X2 / 2, scale), screen(CENTER_Y2 / 2, scale)
+                cv2.rectangle(show, (cx - 3 * scale, cy - 3 * scale), (cx + 3 * scale, cy + 3 * scale), (0, 0, 255), 1)
                 text = draw_fit(show, fit, scale)
-                color = (0, 255, 0) if fit is not None and fit["found"] else (0, 0, 255)
+                color = (0, 255, 0) if fit["found"] else (0, 0, 255)
                 cv2.putText(show, text, (8, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2, cv2.LINE_AA)
-                cv2.imshow("gray", show)
+                if shown["click"]:
+                    cv2.putText(show, shown["click"], (8, show.shape[0] - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
+                                (0, 255, 255), 2, cv2.LINE_AA)
+                cv2.imshow(WINDOW, show)
 
             key = cv2.waitKey(1) & 0xFF
             if key == ord("q"):
                 break
-            if key == ord("g"):
-                show_grid = not show_grid
+            if key == ord("m"):
+                show_mask = not show_mask
     finally:
         port.close()
         cv2.destroyAllWindows()

@@ -4,11 +4,11 @@
 
 #include <math.h>
 
-static volatile float kp = 0.020f;
-static volatile float ki = 0.00000f;
-static volatile float kd = 0.000f;
-static volatile float alpha = 1.0f;
-static volatile float beta = 0.2f;
+static volatile float kp = 0.0053f;
+static volatile float ki = 0.0001f;
+static volatile float kd = 0.0053f;
+static volatile float alpha = 0.7f;
+static volatile float beta = 0.6f;
 
 static float prev_out_x;
 static float prev_out_y;

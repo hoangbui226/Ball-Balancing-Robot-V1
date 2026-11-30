@@ -50,6 +50,13 @@ static int ball_x = 160;
 static int ball_y = 140;
 static int err_x = 0;
 static int err_y = 0;
+/* Timing of the last camera line, for the debug print. */
+static int esp_q_us = 0;          /* ESP32: frame timestamp -> start of locate() */
+static int esp_det_us = 0;        /* ESP32: locate() */
+static int esp_frame_ms = 0;      /* ESP32: between the timestamps of the last two frames the driver handed over */
+static uint32_t rx_first_us = 0;  /* STM32: first byte of the line arrived */
+static uint32_t rx_end_us = 0;    /* STM32: newline arrived */
+static uint32_t rx_lost = 0;      /* USART1 overruns: bytes lost because the loop was busy */
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -58,7 +65,7 @@ static void MX_GPIO_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_TIM3_Init(void);
 /* USER CODE BEGIN PFP */
-static void servos_set_deg(uint8_t a, uint8_t b, uint8_t c);
+static uint32_t servos_set_deg(uint8_t a, uint8_t b, uint8_t c);
 static void servos_startup(void);
 static void uart_cam_init(void);
 static int filter_x_y(int x, int y);
@@ -77,11 +84,32 @@ static uint16_t deg_to_us(uint8_t degrees)
   return (uint16_t)(500 + ((uint32_t)degrees * 2000) / 180);
 }
 
-static void servos_set_deg(uint8_t a, uint8_t b, uint8_t c)
+/* Start the new pulse now instead of at the next 20 ms period. Returns the microseconds waited.
+   A running pulse (max 2500 us) is never cut short: below 2600 us, busy-wait until it has ended
+   (at most 2.6 ms, no camera line is due then). The update also loads the new compare values. */
+static uint32_t pulse_restart(TIM_TypeDef *tim)
 {
+  uint32_t start = tim->CNT;
+
+  while (tim->CNT <= 2600) {
+  }
+  tim->EGR = TIM_EGR_UG;
+  return start <= 2600 ? 2600u - start : 0;
+}
+
+/* Returns the longest wait, in microseconds, before the new pulses start.
+   The two timers are waited for one after the other, so TIM3 starts after both waits. */
+static uint32_t servos_set_deg(uint8_t a, uint8_t b, uint8_t c)
+{
+  uint32_t wait2;
+  uint32_t wait3;
+
   __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_1, deg_to_us(a - 10)); /* PA5, D13 */
   __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, deg_to_us(b)); /* PA6, D12 */
   __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_2, deg_to_us(c)); /* PA7, D11 */
+  wait2 = pulse_restart(TIM2);
+  wait3 = pulse_restart(TIM3);
+  return wait2 + wait3;
 }
 
 /* Ends on 62, the pose the plate is leveled to. Runs before uart_cam_init,
@@ -115,9 +143,10 @@ static void uart_cam_init(void)
   gpio.Pin = GPIO_PIN_2;
   HAL_GPIO_Init(GPIOA, &gpio);
 
-  /* Camera USART1: 16 MHz clock, 115200 baud, oversampling 16. */
+  /* Camera USART1: 16 MHz clock, 460800 baud (16e6 / 35 = 457143, 0.8% off), oversampling 16.
+     Must match kStm32Baud in ball_track.ino. 921600 would be 2.1% off on HSI, too close to the limit. */
   USART1->CR1 = 0;
-  USART1->BRR = 139;
+  USART1->BRR = 35;
   USART1->CR1 = USART_CR1_UE | USART_CR1_RE;
 
   /* Debug USART2 stays at 115200. */
@@ -176,6 +205,14 @@ static void uart_write_int(int value)
   while (count > 0) {
     uart_tx(digits[--count]);
   }
+}
+
+// write microseconds as milliseconds with one decimal, e.g. 1530 -> "1.5"
+static void uart_write_ms(uint32_t us)
+{
+  uart_write_int((int)(us / 1000u));
+  uart_tx('.');
+  uart_tx((char)('0' + (us % 1000u) / 100u));
 }
 
 // Read the number after a label such as "x:" or "dt:".
@@ -258,19 +295,33 @@ static int uart_poll(void)
   int got = 0;
 
   while ((USART1->SR & USART_SR_RXNE) != 0) {
-    char c = (char)(USART1->DR & 0xFF);
+    char c;
+    if ((USART1->SR & USART_SR_ORE) != 0) {
+      rx_lost++;  /* cleared by the DR read below */
+    }
+    c = (char)(USART1->DR & 0xFF);
     if (c == '\n' || c == '\r') {
       if (length > 0) {
         int x = 0;
         int y = 0;
         line[length] = '\0';
         if (read_labeled(line, "x:", &x) && read_labeled(line, "y:", &y)) {
+          rx_end_us = time_us();
+          esp_q_us = 0;
+          esp_det_us = 0;
+          esp_frame_ms = 0;
+          read_labeled(line, "frame:", &esp_frame_ms);
+          read_labeled(line, "q:", &esp_q_us);
+          read_labeled(line, "det:", &esp_det_us);
           filter_x_y(x, y);
           got = 1;
         }
         length = 0;
       }
     } else if (length < (int)sizeof(line) - 1) {
+      if (length == 0) {
+        rx_first_us = time_us();
+      }
       line[length++] = c;
     }
   }
@@ -348,16 +399,49 @@ int main(void)
       if (phi_deg >= 360.0f) {
         phi_deg -= 360.0f;
       }
+      uint32_t pwm_wait_us = 0;
+      uint32_t pulse_us = 0;
       if (ik_solve(theta_deg, phi_deg, &deg1, &deg2, &deg3)) {
-        servos_set_deg(float_to_deg(deg1), float_to_deg(deg2), float_to_deg(deg3));
+        pwm_wait_us = servos_set_deg(float_to_deg(deg1), float_to_deg(deg2), float_to_deg(deg3));
+        /* A servo knows the new angle only when its pulse ends, so the longest pulse counts. */
+        pulse_us = TIM2->CCR1;
+        if (TIM3->CCR1 > pulse_us) pulse_us = TIM3->CCR1;
+        if (TIM3->CCR2 > pulse_us) pulse_us = TIM3->CCR2;
       }
+      uint32_t calc_us = time_us() - rx_end_us;
+      uint32_t uart_us = rx_end_us - rx_first_us;
+      uint32_t total_us = (uint32_t)esp_q_us + (uint32_t)esp_det_us + uart_us + calc_us + pwm_wait_us + pulse_us;
 
-      /* dt: milliseconds between two received position lines. The first line is 0. */
+      /* First three numbers stay "x y dt" for the MATLAB scripts (sscanf "%f %f %f").
+         dt: milliseconds between two received position lines. The first line is 0.
+         Then, in ms: frame = between the last two frames the ESP32 camera driver handed over
+         (frame about dt: frames never reached the sketch; frame 17 but dt 50: the sketch skipped them),
+         cam = frame timestamp -> locate() start, det = locate(), uart = line on the wire,
+         calc = PID + IK + set PWM, pwm = wait for the next pulse to start, pulse = longest new pulse,
+         total = sum = frame timestamp -> every servo has its new angle. lost = USART1 overruns since boot. */
       uart_write_int(ball_x);
       uart_write_str(" ");
       uart_write_int(ball_y);
       uart_write_str(" ");
       uart_write_int((int)dt_ms);
+      uart_write_str(" | frame ");
+      uart_write_int(esp_frame_ms);
+      uart_write_str(" cam ");
+      uart_write_ms((uint32_t)esp_q_us);
+      uart_write_str(" det ");
+      uart_write_ms((uint32_t)esp_det_us);
+      uart_write_str(" uart ");
+      uart_write_ms(uart_us);
+      uart_write_str(" calc ");
+      uart_write_ms(calc_us);
+      uart_write_str(" pwm ");
+      uart_write_ms(pwm_wait_us);
+      uart_write_str(" pulse ");
+      uart_write_ms(pulse_us);
+      uart_write_str(" | total ");
+      uart_write_ms(total_us);
+      uart_write_str(" lost ");
+      uart_write_int((int)rx_lost);
       uart_write_str("\r\n");
     }
   }
