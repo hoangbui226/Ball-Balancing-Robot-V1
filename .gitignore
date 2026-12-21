@@ -7,3 +7,5 @@ fp-info-cache
 *.kicad_prl
 matlab/report.txt
 .claude/settings.local.json
+tools/mcp/
+.mcp.json
