@@ -9,3 +9,4 @@ matlab/report.txt
 .claude/settings.local.json
 tools/mcp/
 .mcp.json
+.cursor/
