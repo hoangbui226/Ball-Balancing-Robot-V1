@@ -30,9 +30,9 @@ import serial
 MAGIC = b"##YUV "
 WINDOW = "camera"
 
-# Same values as vision/calibration/ball_settings.txt, except:
+# Tuned from the old grayscale calibration (brightness -2, contrast 2, exposure 82, gain 2), except:
 # EXPOSURE counts sensor lines, and ball_track runs the sensor clock twice as fast
-# as calibration.ino (CLKRC 0 instead of 1), so 2 x 82 gives the same exposure time.
+# as the old calibration sketch (CLKRC 0 instead of 1), so 2 x 82 gave the same exposure time.
 # The orange ball is far brighter than the black one, and 164 burned its middle to white, so back to 82.
 # LIGHT 3 (office, fixed white balance) and SATURATION 2 tinted the whole picture purple.
 # LIGHT 0 is automatic white balance. Once the white plate looks white, read its cb and cr with a click,

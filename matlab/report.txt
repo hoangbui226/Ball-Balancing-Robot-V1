@@ -1,2 +1,0 @@
-samples: 108685
-peak velocity: 5307.2 px/s

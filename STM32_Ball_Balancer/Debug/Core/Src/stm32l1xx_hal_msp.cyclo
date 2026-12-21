@@ -1,4 +1,0 @@
-../Core/Src/stm32l1xx_hal_msp.c:64:6:HAL_MspInit	1
-../Core/Src/stm32l1xx_hal_msp.c:88:6:HAL_TIM_Base_MspInit	3
-../Core/Src/stm32l1xx_hal_msp.c:115:6:HAL_TIM_MspPostInit	3
-../Core/Src/stm32l1xx_hal_msp.c:168:6:HAL_TIM_Base_MspDeInit	3
