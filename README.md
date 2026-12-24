@@ -31,7 +31,7 @@ Option B, YouTube: replace VIDEO_ID twice.
 
 | Build | CAD |
 |---|---|
-| <img src="media/cover-2.jpg" alt="Assembled robot with the Nucleo" width="400"> | <img src="media/model.png" alt="Fusion model" width="400"> |
+| <img src="media/cover-2.jpg" alt="Assembled robot with the Nucleo" width="400"> | <img src="media/cad.png" alt="Fusion model" width="400"> |
 
 ## How it works
 
