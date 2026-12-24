@@ -127,6 +127,34 @@ The MATLAB scripts in [matlab/](matlab) read this log live:
 
 Set `port` at the top of each script, and close the serial monitor first. The PID gains are at the top of [pid.c](firmware/Core/Src/pid.c).
 
+## Challenges
+
+Most of the time on this project went into the camera. The controller can only be as fast as the ball position it gets.
+
+**1. Getting the position fast enough**
+
+- **JPEG.** The first version streamed JPEG frames and decoded them to find the ball.
+  Decoding took so long that a new position arrived only every 100–120 ms. That is too slow for a ball that rolls
+  off the plate in well under a second.
+- **Black ball, grayscale.** Next I switched to a black ball on the white plate and read grayscale frames, so no
+  decoding was needed. It was still too slow: the sensor sends the same number of bytes in grayscale mode, so the
+  frame readout time did not drop.
+- **Orange ball, raw YUV (current).** The tracker now reads small 160×120 YUV422 frames straight from the sensor and
+  picks the orange pixels by color (high Cr, low Cb). Nothing is decoded, and shadows and the white plate drop out
+  whatever their brightness.
+
+**2. Seeing the whole plate**
+
+At first the camera sat under the plate and looked up through the clear acrylic. From that close the field of view
+covered only the middle of the plate, so the ball was lost as soon as it moved toward an edge.
+The MATLAB model below shows it: the red box is what the camera saw, the hexagon is the plate.
+
+Moving the camera above the plate, on its own tower, put the whole plate in view.
+
+| Camera under the plate (MATLAB model) | Camera above the plate |
+|---|---|
+| <img src="media/matlab-plate-view.png" alt="Camera field of view covering only the middle of the plate" width="400"> | <img src="media/camera-yuv-tracking.png" alt="Top camera view with the YUV thresholds" width="400"> |
+
 ## Repository layout
 
 ```
