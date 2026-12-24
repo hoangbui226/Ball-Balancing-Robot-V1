@@ -28,10 +28,27 @@ Option B, YouTube: replace VIDEO_ID twice.
 
 ## How it works
 
-```
-ESP32-CAM ──UART 460800──▶ STM32 Nucleo-L152RE ──PWM 50 Hz──▶ 3 × DS3218 servos ──▶ plate
- find the ball (YUV)        error → PID → IK
- "x: …, y: …"               log "x y dt" ──USB 115200──▶ PC / MATLAB
+```mermaid
+flowchart LR
+    CAM["ESP32-CAM<br/>find the orange ball<br/>in YUV"]
+
+    subgraph MCU["STM32 Nucleo-L152RE"]
+        direction TB
+        ERR["Error<br/>ball − center (160, 140)<br/>±10 deadband"]
+        PID["PID + low-pass<br/>tilt amount θ, direction φ"]
+        IK["Inverse kinematics<br/>3 servo angles"]
+        ERR --> PID --> IK
+    end
+
+    SERVO["3 × ReadyToSky<br/>20 kg servos"]
+    PLATE(["Plate + ball"])
+    PC["PC / MATLAB<br/>live plots"]
+
+    CAM -- "UART 460800<br/>x, y" --> ERR
+    IK -- "PWM 50 Hz" --> SERVO
+    SERVO -- "tilt" --> PLATE
+    CAM -. "camera sees<br/>the ball move" .- PLATE
+    MCU -- "USB 115200<br/>x y dt" --> PC
 ```
 
 1. **Vision** ([vision/ball_track](vision/ball_track)): the ESP32-CAM reads 160×120 YUV422 frames and finds the orange ball
@@ -49,7 +66,7 @@ ESP32-CAM ──UART 460800──▶ STM32 Nucleo-L152RE ──PWM 50 Hz──�
 |---|---|
 | STM32 Nucleo-L152RE | 1 |
 | ESP32-CAM (AI-Thinker) | 1 |
-| DS3218 180° servo + arm | 3 |
+| ReadyToSky 20 kg 180° servo + arm | 3 |
 | 2 mm acrylic sheet (plate) | 1 |
 | 5–6 V power supply, 6 A or more | 1 |
 | Table tennis ball, orange | 1 |
