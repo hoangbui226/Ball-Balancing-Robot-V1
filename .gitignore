@@ -10,3 +10,4 @@ matlab/report.txt
 tools/mcp/
 .mcp.json
 .cursor/
+media/*.mp4

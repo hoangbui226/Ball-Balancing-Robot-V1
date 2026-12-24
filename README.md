@@ -10,6 +10,29 @@
 A three-servo plate that keeps a ball centered. An ESP32-CAM looks down at the plate and finds the ball.
 An STM32 Nucleo runs a PID loop and the plate's inverse kinematics, then drives the three servos.
 
+<p align="center">
+  <img src="media/cover.jpg" alt="Ball balancer on the lab bench" width="700">
+</p>
+
+<!-- TODO video: add a "## Demo" heading, pick one option and remove these comment marks.
+
+Option A, GitHub player: edit this README on github.com, drag the .mp4 (max 10 MB) here,
+and GitHub writes a https://github.com/user-attachments/assets/... line. Keep that line on its own.
+
+Option B, YouTube: replace VIDEO_ID twice.
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=VIDEO_ID">
+    <img src="https://img.youtube.com/vi/VIDEO_ID/maxresdefault.jpg" alt="Demo video" width="700">
+  </a>
+</p>
+-->
+
+## Gallery
+
+| Build | CAD |
+|---|---|
+| <img src="media/cover-2.jpg" alt="Assembled robot with the Nucleo" width="400"> | <img src="media/model.png" alt="Fusion model" width="400"> |
+
 ## How it works
 
 ```
