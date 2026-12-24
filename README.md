@@ -1,12 +1,5 @@
 # STM32 PID Ball Balancer
 
-![C](https://img.shields.io/badge/C-%2300599C.svg?style=for-the-badge&logo=c&logoColor=white)
-![STM32](https://img.shields.io/badge/STM32-%2303234B.svg?style=for-the-badge&logo=stmicroelectronics&logoColor=white)
-![STM32CubeIDE](https://img.shields.io/badge/STM32CubeIDE-%2303234B.svg?style=for-the-badge&logo=stmicroelectronics&logoColor=white)
-![ESP32](https://img.shields.io/badge/ESP32-%23E7352C.svg?style=for-the-badge&logo=espressif&logoColor=white)
-![Arduino](https://img.shields.io/badge/Arduino-%2300878F.svg?style=for-the-badge&logo=arduino&logoColor=white)
-![Fusion](https://img.shields.io/badge/Fusion-%23F26722.svg?style=for-the-badge&logo=autodesk&logoColor=white)
-
 A three-servo plate that keeps a ball centered. An ESP32-CAM looks down at the plate and finds the ball.
 An STM32 Nucleo runs a PID loop and the plate's inverse kinematics, then drives the three servos.
 
