@@ -34,13 +34,13 @@ flowchart LR
 
     subgraph MCU["STM32 Nucleo-L152RE"]
         direction TB
-        ERR["Error<br/>ball − center (160, 140)<br/>±10 deadband"]
-        PID["PID + low-pass<br/>tilt amount θ, direction φ"]
-        IK["Inverse kinematics<br/>3 servo angles"]
+        ERR["Error calculation"]
+        PID["PID + filter"]
+        IK["Inverse kinematics"]
         ERR --> PID --> IK
     end
 
-    SERVO["3 × ReadyToSky<br/>20 kg servos"]
+    SERVO["Servos"]
     PLATE(["Plate + ball"])
     PC["PC / MATLAB<br/>live plots"]
 
