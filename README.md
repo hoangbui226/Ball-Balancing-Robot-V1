@@ -10,7 +10,11 @@ An STM32 Nucleo runs a PID loop and the plate's inverse kinematics, then drives 
 ## Demo
 
 
-https://github.com/user-attachments/assets/edb72680-6d15-4dd9-963d-c5d15b1c38d7
+
+
+https://github.com/user-attachments/assets/ffcca099-3ca5-4e46-9e72-2fd19c7f7e00
+
+
 
 
 
