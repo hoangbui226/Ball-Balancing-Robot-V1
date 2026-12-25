@@ -141,6 +141,10 @@ Most of the time on this project went into the camera. The controller can only b
   picks the orange pixels by color (high Cr, low Cb). Nothing is decoded, and shadows and the white plate drop out
   whatever their brightness.
 
+| JPEG, RGB threshold: 8 fps | Black ball, grayscale: still slow |
+|---|---|
+| <img src="media/camera-rgb-orange-mask.png" alt="RGB frame at 8 fps, the mask catches only part of the ball" width="400"> | <img src="media/camera-gray-black-ball.png" alt="Grayscale frame of the black ball from under the plate, with its mask" width="400"> |
+
 **2. Seeing the whole plate**
 
 At first the camera sat under the plate and looked up through the clear acrylic. From that close the field of view
