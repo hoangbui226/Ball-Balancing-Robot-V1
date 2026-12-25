@@ -148,11 +148,12 @@ Most of the time on this project went into the camera. The controller can only b
 
 **2. Seeing the whole plate**
 
-At first the camera sat under the plate and looked up through the clear acrylic. From that close the field of view
-covered only the middle of the plate, so the ball was lost as soon as it moved toward an edge.
-The MATLAB model below shows it: the red box is what the camera saw, the hexagon is the plate.
+At first the camera sat under the plate, about 10 cm away, looking up through the clear acrylic. Its lens has only
+a 66° field of view, so from that distance it covered just the middle of the plate and lost the ball as soon as it
+moved toward an edge. The MATLAB model below shows it: the red box is what the camera saw, the hexagon is the plate.
 
-Moving the camera above the plate, on its own tower, put the whole plate in view.
+Seeing the whole plate from 10 cm would take a lens of about 120°. Instead of changing the camera, I moved it to a
+tower about 24 cm above the plate, where the 66° view covers the whole plate.
 
 | Camera under the plate (MATLAB model) | Camera above the plate |
 |---|---|
