@@ -168,3 +168,9 @@ matlab/            live plots from the STM32 log
 cad/               Fusion design files
 BOM.xlsx           parts list
 ```
+
+## Credits
+
+The mechanical design started from the CAD of
+[I-M-Robotics-Lab/Ball-Balancing-Robot](https://github.com/I-M-Robotics-Lab/Ball-Balancing-Robot).
+I swapped in different components (STM32 Nucleo, ESP32-CAM, ReadyToSky servos) and changed the CAD to fit them.
