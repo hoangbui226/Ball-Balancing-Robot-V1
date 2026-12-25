@@ -131,21 +131,20 @@ Most of the time on this project went into the camera. The controller can only b
 
 **1. Getting the position fast enough**
 
-- **JPEG.** The first version streamed JPEG frames and decoded them to find the ball.
+- **JPEG: dt ≈ 120 ms.** The first version streamed JPEG frames and decoded them to find the ball.
   Decoding took so long that a new position arrived only every 100–120 ms. That is too slow for a ball that rolls
   off the plate in well under a second.
 
-  <img src="media/camera-rgb-orange-mask.png" alt="RGB frame at 8 fps, the mask catches only part of the ball" width="600">
+  <img src="media/camera-rgb-orange-mask.png" alt="JPEG frame, dt about 120 ms, the mask catches only part of the ball" width="600">
 
-- **Black ball, grayscale.** Next I switched to a black ball on the white plate and read grayscale frames, so no
-  decoding was needed. It was still too slow: the sensor sends the same number of bytes in grayscale mode, so the
-  frame readout time did not drop.
+- **Black ball, grayscale: dt ≈ 54 ms.** Next I switched to a black ball on the white plate and read grayscale
+  frames, so no decoding was needed. That cut dt to about 54 ms, but it was still too slow for the ball to settle.
 
   <img src="media/camera-gray-black-ball.png" alt="Grayscale frame of the black ball from under the plate, with its mask" width="600">
 
-- **Orange ball, raw YUV (current).** The tracker now reads small 160×120 YUV422 frames straight from the sensor and
-  picks the orange pixels by color (high Cr, low Cb). Nothing is decoded, and shadows and the white plate drop out
-  whatever their brightness.
+- **Orange ball, raw YUV (current): dt ≈ 17 ms.** The tracker now reads small 160×120 YUV422 frames straight from
+  the sensor, which runs at about 60 fps, and picks the orange pixels by color (high Cr, low Cb). Nothing is decoded,
+  and shadows and the white plate drop out whatever their brightness.
 
 **2. Seeing the whole plate**
 
