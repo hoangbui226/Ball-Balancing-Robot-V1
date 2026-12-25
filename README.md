@@ -66,7 +66,7 @@ flowchart LR
 |---|---|
 | STM32 Nucleo-L152RE | 1 |
 | ESP32-CAM (AI-Thinker) | 1 |
-| ReadyToSky 20 kg 180° servo + arm | 3 |
+| ReadyToSky 20 kg 180° servo | 3 |
 | 2 mm acrylic sheet (plate) | 1 |
 | 5–6 V power supply, 6 A or more | 1 |
 | Table tennis ball, orange | 1 |
