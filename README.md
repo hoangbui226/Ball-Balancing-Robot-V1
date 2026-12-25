@@ -1,4 +1,4 @@
-# STM32 PID Ball Balancer
+# Ball Balancing Robot V1
 
 A three-servo plate that keeps a ball centered. An ESP32-CAM looks down at the plate and finds the ball.
 An STM32 Nucleo runs a PID loop and the plate's inverse kinematics, then drives the three servos.
