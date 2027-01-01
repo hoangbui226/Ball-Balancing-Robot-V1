@@ -142,11 +142,26 @@ Most of the time on this project went into the camera. The controller can only b
 
   <img src="media/camera-gray-black-ball.png" alt="Grayscale frame of the black ball from under the plate, with its mask" width="600">
 
-- **Orange ball, raw YUV (current): dt ≈ 17 ms.** The tracker now reads small 160×120 YUV422 frames straight from
+- **Orange ball, raw YUV (current): dt = 16 ms.** The tracker now reads small 160×120 YUV422 frames straight from
   the sensor, which runs at about 60 fps, and picks the orange pixels by color (high Cr, low Cb). Nothing is decoded,
-  and shadows and the white plate drop out whatever their brightness. The log shows a new position every 16–17 ms.
+  and shadows and the white plate drop out whatever their brightness. The ESP32 log below shows a new position every
+  16 ms (`frame`), the time from the start of a frame to the start of the search (`q`, in µs) and the search time
+  (`det`, in µs).
 
-  <img src="media/dt.png" alt="Log with a new ball position every 16 to 17 ms" width="380">
+  <img src="media/dt.png" alt="ESP32 log: frame 16 ms, q about 16.9 ms, det about 1.7 ms" width="600">
+
+  The real delay, from the moment the sensor starts a frame to the moment the STM32 has the position, is about
+  19–20 ms:
+
+  ```mermaid
+  flowchart LR
+      A["Sensor sends the frame<br/>~16.9 ms (q)"] --> B["Find the orange ball<br/>~1.7 ms (det)"]
+      B --> C["UART line to the STM32<br/>~1 ms at 460800 baud"]
+      C --> D(["STM32 has x, y<br/>≈ 19–20 ms total"])
+  ```
+
+  Most of the delay is the sensor sending the frame. The ball search is under 10% of it, so a faster camera would
+  help more than a faster search.
 
 **2. Seeing the whole plate**
 
