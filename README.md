@@ -188,10 +188,21 @@ vision/ball_track/ ESP32-CAM ball tracker + view.py
 matlab/            live plots from the STM32 log
 cad/               Fusion design files
 BOM.xlsx           parts list
+LICENSE            GPL-3.0
 ```
 
 ## Credits
 
-The mechanical design started from the CAD of
-[I-M-Robotics-Lab/Ball-Balancing-Robot](https://github.com/I-M-Robotics-Lab/Ball-Balancing-Robot).
-I swapped in different components (STM32 Nucleo, ESP32-CAM, ReadyToSky servos) and changed the CAD to fit them.
+Built on the open-source [Ball-Balancing-Robot](https://github.com/I-M-Robotics-Lab/Ball-Balancing-Robot)
+by I-M-Robotics-Lab (GPL-3.0).
+
+- **Control logic:** the PID and inverse kinematics are ported from their Python code to C, with my own gains
+  and plate dimensions.
+- **CAD:** based on their design, modified to fit my boards.
+- **Electronics:** one Raspberry Pi is replaced by two microcontrollers:
+
+| | Original | This project |
+|---|---|---|
+| Control | Raspberry Pi (Python) | STM32 Nucleo-L152RE (C) |
+| Vision | Pi camera + OpenCV | ESP32-CAM, raw YUV |
+| Servo driver | PCA9685 (I2C) | STM32 timers (PWM) |
