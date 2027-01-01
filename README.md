@@ -119,9 +119,7 @@ If arms A and B lean the wrong way, swap D13 and D11.
 
 ## Logs and tuning
 
-There are two logs, one per board.
-
-**ESP32-CAM → STM32** (GPIO13, 460800 baud). One line per frame:
+The ESP32-CAM sends one line per frame to the STM32 (GPIO13, 460800 baud):
 
 ```
 x: 168, y: 155, frame: 16, q: 16891, det: 1722
@@ -133,17 +131,7 @@ x: 164, y: 155, frame: 16, q: 16891, det: 1721
 `q` is the time from the start of the frame to the start of the search and `det` is the search time, both in
 microseconds.
 
-**STM32 → PC** (ST-Link virtual COM port, 115200 baud). The STM32 keeps `x` and `y` from each line above and
-adds its own `dt`, measured with `HAL_GetTick`:
-
-```
-x y dt
-168 155 16
-166 155 16
-164 155 16
-```
-
-The MATLAB scripts in [matlab/](matlab) read this log live:
+The MATLAB scripts in [matlab/](matlab) read the ball position live from the STM32 (ST-Link COM port, 115200 baud):
 
 | Script | Shows |
 |---|---|
