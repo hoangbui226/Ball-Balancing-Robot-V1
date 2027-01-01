@@ -123,8 +123,10 @@ The STM32 prints one line per camera frame on the ST-Link virtual COM port (1152
 
 ```
 x y dt
-172 133 0
-170 135 20
+168 155 16
+166 155 16
+164 155 16
+164 154 16
 ```
 
 `x` and `y` are the ball position in half pixels, and `dt` is the time in milliseconds since the previous line.
