@@ -199,7 +199,7 @@ by I-M-Robotics-Lab (GPL-3.0).
 - **Control logic:** the PID and inverse kinematics are ported from their Python code to C, with my own gains
   and plate dimensions.
 - **CAD:** based on their design, modified to fit my boards.
-- **Electronics:** one Raspberry Pi is replaced by two microcontrollers:
+- **Electronics:** the Raspberry Pi is replaced by an STM32, and the Pi camera by an ESP32-CAM:
 
 | | Original | This project |
 |---|---|---|
