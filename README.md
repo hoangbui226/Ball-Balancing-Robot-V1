@@ -144,7 +144,9 @@ Most of the time on this project went into the camera. The controller can only b
 
 - **Orange ball, raw YUV (current): dt ≈ 17 ms.** The tracker now reads small 160×120 YUV422 frames straight from
   the sensor, which runs at about 60 fps, and picks the orange pixels by color (high Cr, low Cb). Nothing is decoded,
-  and shadows and the white plate drop out whatever their brightness.
+  and shadows and the white plate drop out whatever their brightness. The log shows a new position every 16–17 ms.
+
+  <img src="media/dt.png" alt="Log with a new ball position every 16 to 17 ms" width="380">
 
 **2. Seeing the whole plate**
 
