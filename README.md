@@ -65,9 +65,9 @@ counted from the moment the sensor starts the frame:
 
 ```mermaid
 flowchart LR
-    A["Sensor sends the frame<br/>~16.9 ms (q)"] --> B["Find the orange ball<br/>~1.7 ms (det)"]
-    B --> C["UART line to the STM32<br/>~1 ms at 460800 baud"]
-    C --> D(["STM32 has x, y<br/>≈ 19–20 ms total"])
+    A["Frame readout<br/>~16.9 ms"] --> B["Ball detection<br/>~1.7 ms"]
+    B --> C["UART<br/>~1 ms"]
+    C --> D(["Total<br/>≈ 19–20 ms"])
 ```
 
 Most of the delay is the sensor sending the frame. The ball search is under 10% of it, so a faster camera would
