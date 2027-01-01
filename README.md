@@ -58,6 +58,21 @@ flowchart LR
 4. **Inverse kinematics** ([ik.c](firmware/Core/Src/ik.c)): turns the tilt into three servo angles.
 5. **Servos**: a new pulse starts right away instead of waiting for the next 20 ms period.
 
+### Camera latency
+
+The camera gives a new position every 16 ms. Each position is about 19–20 ms old when the STM32 gets it,
+counted from the moment the sensor starts the frame:
+
+```mermaid
+flowchart LR
+    A["Sensor sends the frame<br/>~16.9 ms (q)"] --> B["Find the orange ball<br/>~1.7 ms (det)"]
+    B --> C["UART line to the STM32<br/>~1 ms at 460800 baud"]
+    C --> D(["STM32 has x, y<br/>≈ 19–20 ms total"])
+```
+
+Most of the delay is the sensor sending the frame. The ball search is under 10% of it, so a faster camera would
+help more than a faster search. The ESP32 log these numbers come from is under [Challenges](#challenges).
+
 ## Hardware
 
 | Part | Qty |
@@ -149,19 +164,6 @@ Most of the time on this project went into the camera. The controller can only b
   (`det`, in µs).
 
   <img src="media/dt.png" alt="ESP32 log: frame 16 ms, q about 16.9 ms, det about 1.7 ms" width="600">
-
-  The real delay, from the moment the sensor starts a frame to the moment the STM32 has the position, is about
-  19–20 ms:
-
-  ```mermaid
-  flowchart LR
-      A["Sensor sends the frame<br/>~16.9 ms (q)"] --> B["Find the orange ball<br/>~1.7 ms (det)"]
-      B --> C["UART line to the STM32<br/>~1 ms at 460800 baud"]
-      C --> D(["STM32 has x, y<br/>≈ 19–20 ms total"])
-  ```
-
-  Most of the delay is the sensor sending the frame. The ball search is under 10% of it, so a faster camera would
-  help more than a faster search.
 
 **2. Seeing the whole plate**
 
